@@ -176,6 +176,8 @@ describe('GET /api/sessions/:id', () => {
     const detail = await getJson(`/api/sessions/${generated.id}`);
     expect(detail.status).toBe(200);
     expect(detail.body.agentId).toBe('claude-code');
+    // Review F-2: the session id must round-trip verbatim.
+    expect(detail.body.id).toBe(generated.id);
     expect(detail.body.totalMessages).toBe(60);
     expect(detail.body.messages).toHaveLength(50); // default page size
     expect(detail.body.hasMore).toBe(true);
@@ -214,6 +216,7 @@ describe('GET /api/sessions/:id', () => {
     const rich = list.body.find((s: any) => s.messageCount === 6)!;
     const detail = await getJson(`/api/sessions/${rich.id}?offset=3&limit=2`);
     expect(detail.status).toBe(200);
+    expect(detail.body.id).toBe(rich.id); // Review F-2: id round-trips (PI path shape)
     expect(detail.body.messages.map((m: any) => m.blocks[0].type)).toEqual(['bashExecution', 'bashExecution']);
     expect(detail.body.messages[1].blocks[0].isError).toBe(true);
   });

@@ -48,6 +48,28 @@ async function waitForUrlAsync(state: { stdout: string }, timeoutMs = 15000): Pr
   throw new Error(`no URL printed within ${timeoutMs}ms; stdout was: ${JSON.stringify(state.stdout)}`);
 }
 
+/**
+ * Review F-1: the scan summary is written by a background pre-warm (D10) and
+ * is NOT synchronized with /api/health, so asserting it right after the URL
+ * appears races the scan under load. Wait (bounded) for the last expected
+ * summary line instead — agent summaries are written in one synchronous
+ * callback in alphabetical order, so `pi:` implies the others were written.
+ */
+async function waitForStdout(
+  state: { stdout: string },
+  pattern: RegExp,
+  timeoutMs = 15000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (pattern.test(state.stdout)) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(
+    `stdout did not match ${pattern} within ${timeoutMs}ms; stdout was: ${JSON.stringify(state.stdout)}`,
+  );
+}
+
 async function kill(child: ChildProcess): Promise<void> {
   child.kill('SIGTERM');
   await new Promise((resolve) => setTimeout(resolve, 150));
@@ -99,7 +121,8 @@ describe('CLI server startup (AC-B11 / headless fallback F6)', () => {
       expect(await health.json()).toMatchObject({ status: 'ok' });
 
       expect(state.stdout).toContain('Browser: not available (headless) — open the URL manually');
-      // Background scan summary.
+      // Background scan summary (see waitForStdout — bounded wait, no race).
+      await waitForStdout(state, /pi: \d+ session\(s\)/);
       expect(state.stdout).toContain('claude-code: 6 session(s)');
       expect(state.stdout).toContain('codex: 2 session(s)');
       expect(state.stdout).toContain('pi: 5 session(s)');

@@ -71,10 +71,14 @@ export class LocalProvider implements SessionProvider {
     if (!fileStat.isFile()) {
       throw new NotFoundError(`session file does not exist: ${fileName}`);
     }
-    return adapter.getSessionDetail(resolved, {
+    const detail = await adapter.getSessionDetail(resolved, {
       offset: opts.offset ?? 0,
       limit: opts.limit ?? DETAIL_DEFAULT_LIMIT,
       home: this.home,
     });
+    // Review F-2: the session id must round-trip. Adapters build the detail
+    // from the file alone and leave `id` empty, so the provider (the single
+    // point that knows the decoded id) backfills it with the id as passed in.
+    return { ...detail, id: sessionId };
   }
 }
