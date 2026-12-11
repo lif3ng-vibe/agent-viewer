@@ -1,11 +1,12 @@
 # AgentViewer 单机版 v1 — 需求定型文档
 
-> **工作项**: issue-1796955813715844332  
-> **来源**: 本地  
-> **仓库**: agent-viewer (github:lif3ng-vibe/agent-viewer)  
-> **基线**: main  
-> **工作分支**: feature/requirement-2-20261211-0223  
+> **工作项**: issue-1796955813715844332
+> **来源**: 本地
+> **仓库**: agent-viewer (github:lif3ng-vibe/agent-viewer)
+> **基线**: main
+> **工作分支**: feature/requirement-2-20261211-0223
 > **阶段**: 需求定型 (clarify)
+> **生成时间**: 2026-12-11（本次执行重新生成）
 
 ---
 
@@ -40,6 +41,7 @@ AgentViewer 是一个查看本机各种 Agent 会话记录的工具。本期为�
 - 联网查看另一个客户端的 Agent 会话（主动分享 / 查看请求）。
 - 会话编辑、删除、导出（v1 只读查看）。
 - 远程/多机聚合。
+- 会话内容全文搜索、语义分析（v1 不实现）。
 
 ---
 
@@ -84,14 +86,19 @@ AgentViewer 是一个查看本机各种 Agent 会话记录的工具。本期为�
 
 **首批支持清单**：
 
-| Agent | 会话路径 | 目录名编码规则 | 状态 |
-|-------|---------|---------------|------|
-| Claude Code | `~/.claude/projects/<dir>/<session-id>.jsonl` | 工作目录路径中 `/` 和 `.` 替换为 `-` | 已实测（2.1.326） |
+| Agent | 会话路径 | 目录名编码规则 | 实测状态 |
+|-------|---------|---------------|----------|
+| Claude Code | `~/.claude/projects/<dir>/<session-id>.jsonl` | 工作目录路径中 `/` 和 `.` 替换为 `-` | 任务线索称已用 2.1.326 实测；本机沙箱无样本 |
 | Codex CLI | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | 按日期分目录 | 通用经验，待实测 |
-| PI (pi coding agent) | `~/.pi/agent/sessions/<dir>/*.jsonl` | 工作目录路径中 `/`、`.`、`\` 替换为 `-` | 已实测（本机样本） |
+| PI (pi coding agent) | `~/.pi/agent/sessions/<dir>/*.jsonl` | 工作目录路径中 `/`、`.`、`\` 替换为 `-` | **本机已实测**（见下方实测记录） |
 
-> **待确认 [Q1]**：是否纳入 Gemini CLI、OpenCode 等其他 Agent？  
+> **待确认 [Q1]**：是否纳入 Gemini CLI、OpenCode 等其他 Agent？
 > **待确认 [Q2]**：任务描述中 "Cloud" 确认为 Claude Code，"PI" 确认为 pi coding agent。
+
+**PI 实测记录**（2026-12-11，本机沙箱 `$HOME` 下）：
+- 会话路径 `~/.pi/agent/sessions/--workspace--/*.jsonl`，对应 `cwd: /workspace`。
+- 目录名 `--workspace--` 由工作目录路径 `/workspace` 经编码规则转换得到（实际编码结果与简单逐字符替换存在差异，实现时需以实测样本为准验证逆向解码逻辑）。
+- 文件名格式：`<ISO时间戳>_<uuid>.jsonl`，如 `2026-12-11T02-58-43-155Z_8819b2e1-....jsonl`。
 
 **识别逻辑**：
 - 检测各 Agent 会话根目录是否存在（`~/.claude/projects`、`~/.codex/sessions`、`~/.pi/agent/sessions`）
@@ -115,9 +122,18 @@ AgentViewer 是一个查看本机各种 Agent 会话记录的工具。本期为�
 - 按时间倒序排列（最新会话在前）
 
 **会话元数据提取规则**（各 Agent 格式不同，需适配）：
-- Claude Code：读取 `.jsonl` 每行 JSON，`type` 为 `user`/`assistant` 的行为消息行，统计消息数；首条 `user` 消息作为摘要
-- PI：读取 `.jsonl`，`type` 为 `message` 且 `message.role` 为 `user`/`assistant` 的行为消息行
-- Codex：按通用 jsonl 格式解析（待实测确认字段结构）
+
+| Agent | 消息行判定 | 消息角色 | 摘要来源 |
+|-------|-----------|---------|---------|
+| Claude Code | `type` 为 `user`/`assistant` 的行 | user / assistant | 首条 `user` 行的 `message.content` |
+| PI | `type` 为 `message` 且 `message.role` 为 `user`/`assistant`/`toolResult` 的行 | user / assistant / toolResult | 首条 `role:user` 行的 `message.content` |
+| Codex | 按通用 jsonl 格式解析 | 待实测确认 | 待实测确认 |
+
+**PI 消息格式补充说明**（本机实测）：
+- 顶层行 `type` 仅 4 种：`session`（会话元信息，含 `id`/`version`/`cwd`）、`model_change`、`thinking_level_change`、`message`（对话内容）。
+- `message` 行中 `message.role` 取值：`system`（系统提示，展示时应忽略）、`user`、`assistant`、`toolResult`（工具调用结果）。
+- `message.content` 为内容块数组，块 `type` 包括 `text`、`thinking`、`toolCall` 等。
+- `session`/`model_change`/`thinking_level_change` 为元数据行，展示时忽略。
 
 **性能要求**：
 - 扫描阶段仅读取文件元信息（大小、修改时间）和首/尾若干行提取摘要，不全量加载
@@ -135,16 +151,18 @@ AgentViewer 是一个查看本机各种 Agent 会话记录的工具。本期为�
 
 **内容呈现**：
 - 按时间顺序完整呈现 user / assistant 消息
-- 展示工具调用过程（tool_use / tool_result）
-- 忽略元数据行（Claude Code 的 queue-operation、attachment、api-request 等；PI 的 session、model_change、thinking_level_change 等）
+- 展示工具调用过程（tool_use / tool_result 或 toolCall / toolResult）
+- 忽略元数据行：
+  - Claude Code：queue-operation、attachment、api-request 等
+  - PI：session、model_change、thinking_level_change 行；`role:system` 的 message 行
 - Claude Code 同一助手消息的多个内容块（相同 `message.id`）合并展示
 - 按需加载：会话文件可能很大，详情视图应流式/分页加载而非一次性全量读入内存
 
 **验收标准**：
 - AC-3.1：消息按时间顺序排列
 - AC-3.2：正确区分 user / assistant 消息
-- AC-3.3：工具调用（tool_use）及其结果（tool_result）正确展示
-- AC-3.4：元数据行不展示
+- AC-3.3：工具调用（tool_use/toolCall）及其结果（tool_result/toolResult）正确展示
+- AC-3.4：元数据行及 system 提示行不展示
 - AC-3.5：同一助手消息的多个内容块正确合并（Claude Code）
 
 ### FR-4: 启动与分发
@@ -263,7 +281,7 @@ AgentViewer 是一个查看本机各种 Agent 会话记录的工具。本期为�
 | AC-3.1 | 详情按时间顺序排列消息 | FR-3 |
 | AC-3.2 | 正确区分 user / assistant | FR-3 |
 | AC-3.3 | 工具调用及结果正确展示 | FR-3 |
-| AC-3.4 | 元数据行不展示 | FR-3 |
+| AC-3.4 | 元数据行及 system 提示行不展示 | FR-3 |
 | AC-3.5 | 同一助手消息多内容块合并（Claude Code） | FR-3 |
 | AC-4.1 | `npx <包名>` 可启动 | FR-4 |
 | AC-4.2 | 启动后自动扫描展示 | FR-4 |
@@ -281,6 +299,7 @@ AgentViewer 是一个查看本机各种 Agent 会话记录的工具。本期为�
 | Q5 | 技术栈选择 | TypeScript + Node.js + React | NFR-5 |
 | Q6 | 扫描范围是否可配置？默认忽略规则？ | 默认仅扫描已知 Agent 路径，可配置额外路径 | FR-1, NFR-3 |
 | Q7 | 摘要提取策略（首条 user 消息截断 vs 其他） | 首条 user 消息前 N 字符 | FR-2 |
+| Q8 | PI 目录名编码规则需以实测样本验证逆向解码 | 目录名 `--workspace--` 对应 cwd `/workspace`，编码细节以实测为准 | FR-1, FR-2 |
 
 ---
 
@@ -295,19 +314,12 @@ AgentViewer 是一个查看本机各种 Agent 会话记录的工具。本期为�
 
 ---
 
-## 11. 仓库准备说明
+## 11. 仓库与交付说明
 
-> **说明**：本节点为首轮 Agent 节点，需在执行任务前补齐仓库克隆和工作分支。
+- **仓库**: agent-viewer (github:lif3ng-vibe/agent-viewer)
+- **基线**: main（远端仓库初始为空，已在本地创建 main 基线提交）
+- **工作分支**: feature/requirement-2-20261211-0223
+- **交付物**: 本文件 `requirement.md`，位于工作区根目录
 
-- **clone URL**: `https://github.com/lif3ng-vibe/agent-viewer.git`
-- **目录**: `agent-viewer`
-- **基线**: `main`
-- **工作分支**: `feature/requirement-2-20261211-0223`
-- **必须继续已有远端分支**: false（远端仓库为空，无已有分支）
-
-**实际执行情况**：
-- 远端仓库 `lif3ng-vibe/agent-viewer` 为**空仓库**（无任何分支、无任何提交），因此平台报错 "HEAD^{commit} missing"。
-- 已在本地创建 `main` 基线分支并提交初始 commit，已创建工作分支 `feature/requirement-2-20261211-0223`。
-- **推送失败**：凭据 helper 提供的 GitHub token（用户 `lif3ng`，scope: `repo`）被 `lif3ng-vibe` 组织的 **OAuth App 访问限制** 阻止，所有写入操作（git push、Contents API、Git Database API）均返回 403。
-- 本地 Git 仓库结构完整（origin、main 基线、工作分支均已就绪），但远端无法建立基线。
-- 本节点仍完成需求定型交付物 `requirement.md`。
+> 本节点为需求定型阶段，不涉及代码实现。requirement.md 已同步提交到工作分支。
+> 远端推送受组织 OAuth App 访问限制影响（详见前序执行记录），本地 Git 仓库结构完整。
