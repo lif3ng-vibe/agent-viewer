@@ -17,6 +17,8 @@ export const CLAUDE_EMPTY = '.claude/projects/-workspace-a/33333333-3333-4333-83
 export const CLAUDE_HALF_LINE = '.claude/projects/-workspace-a/44444444-4444-4444-8444-444444444444.jsonl';
 export const CLAUDE_NO_CWD = '.claude/projects/-workspace-a/55555555-5555-4555-8555-555555555555.jsonl';
 export const CLAUDE_BIG = '.claude/projects/-workspace-a/66666666-6666-4666-8666-666666666666.jsonl';
+/** Requirement #5 (AC-F5.1): session carrying XSS injection samples. */
+export const CLAUDE_XSS = '.claude/projects/-workspace-xss/99999999-9999-4999-8999-999999999999.jsonl';
 export const PI_RICH =
   '.pi/agent/sessions/--workspace-demo--/2026-12-11T10-00-00-000Z_aaaae45f-1111-4111-8111-111111111111.jsonl';
 export const PI_EMPTY =
@@ -47,7 +49,7 @@ export async function makeTempHome(extraFiles: Record<string, string> = {}): Pro
   // Deterministic global order (lastModified desc):
   //  claude 1111 > 6666 > 5555 > 4444 > 3333 > 2222 >
   //  codex 12/11 > codex 12/12 >
-  //  pi rich > half-line > header-only > empty > --workspace--
+  //  pi rich > half-line > header-only > empty > --workspace-- > xss (oldest)
   const order: Array<[string, string]> = [
     [CLAUDE_RICH, '2026-12-11T11:00:00.000Z'],
     [CLAUDE_BIG, '2026-12-11T10:50:00.000Z'],
@@ -62,6 +64,7 @@ export async function makeTempHome(extraFiles: Record<string, string> = {}): Pro
     [PI_HEADER_ONLY, '2026-12-11T09:10:00.000Z'],
     [PI_EMPTY, '2026-12-11T09:05:00.000Z'],
     [PI_NO_CWD, '2026-12-11T09:00:00.000Z'],
+    [CLAUDE_XSS, '2026-12-11T08:50:00.000Z'],
   ];
   for (const [rel, iso] of order) {
     const when = new Date(iso);

@@ -123,7 +123,7 @@ describe('CLI server startup (AC-B11 / headless fallback F6)', () => {
       expect(state.stdout).toContain('Browser: not available (headless) — open the URL manually');
       // Background scan summary (see waitForStdout — bounded wait, no race).
       await waitForStdout(state, /pi: \d+ session\(s\)/);
-      expect(state.stdout).toContain('claude-code: 6 session(s)');
+      expect(state.stdout).toContain('claude-code: 7 session(s)'); // 6 fixtures + XSS sample
       expect(state.stdout).toContain('codex: 2 session(s)');
       expect(state.stdout).toContain('pi: 5 session(s)');
       const agents = (await (await fetch(`${url}/api/agents`)).json()) as Array<{ id: string }>;

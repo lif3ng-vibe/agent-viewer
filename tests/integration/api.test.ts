@@ -71,7 +71,7 @@ describe('GET /api/agents', () => {
       expect(agent.detected).toBe(true);
       expect(agent.sessionCount).toBeGreaterThan(0);
     }
-    expect(body.find((a: any) => a.id === 'claude-code').sessionCount).toBe(7); // 6 fixtures + generated
+    expect(body.find((a: any) => a.id === 'claude-code').sessionCount).toBe(8); // 7 fixtures (+XSS) + generated
   });
 });
 
@@ -79,7 +79,7 @@ describe('GET /api/sessions', () => {
   it('aggregates sessions sorted by lastModified desc', async () => {
     const { status, body } = await getJson('/api/sessions');
     expect(status).toBe(200);
-    expect(body).toHaveLength(14); // 6 claude + 1 generated + 2 codex + 5 pi
+    expect(body).toHaveLength(15); // 7 claude (+XSS) + 1 generated + 2 codex + 5 pi
     const times = body.map((s: any) => s.lastModified);
     for (let i = 1; i < times.length; i++) {
       expect(times[i - 1] >= times[i]).toBe(true);
@@ -166,6 +166,15 @@ describe('GET /api/sessions', () => {
     const err = await getJson('/api/sessions?limit=abc');
     expect(err.body.error).toBeTruthy();
   });
+
+  // Requirement #5 §8.4 (F-3): a zero limit used to produce an empty page with
+  // a non-advancing cursor — the exact shape that traps clients in an infinite
+  // fetch loop. It is now rejected for both endpoints.
+  it('rejects limit=0 with 400 on the list endpoint (F-3)', async () => {
+    const res = await getJson('/api/sessions?limit=0');
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('limit must be >= 1');
+  });
 });
 
 describe('GET /api/sessions/:id', () => {
@@ -206,6 +215,14 @@ describe('GET /api/sessions/:id', () => {
     expect(res.body.error).toBeTruthy();
   });
 
+  it('rejects limit=0 with 400 on the detail endpoint (F-3)', async () => {
+    const list = await getJson('/api/sessions?agentId=claude-code');
+    const anySession = list.body[0];
+    const res = await getJson(`/api/sessions/${anySession.id}?limit=0`);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('limit must be >= 1');
+  });
+
   it('returns 404 for an unknown agent inside a valid id', async () => {
     const id = enc('gemini-cli', 'dir', 'file.jsonl');
     expect((await getJson(`/api/sessions/${id}`)).status).toBe(404);
@@ -223,12 +240,16 @@ describe('GET /api/sessions/:id', () => {
 });
 
 describe('static hosting and error semantics', () => {
-  it('serves the placeholder page at /', async () => {
+  // Requirement #5 (AC-F6.1): the placeholder page was replaced by the built
+  // React UI, which `npm test` produces before the suite runs.
+  it('serves the built Web UI entry page at /', async () => {
     const res = await fetch(`${baseUrl}/`);
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('text/html');
     const html = await res.text();
     expect(html).toContain('AgentViewer');
+    expect(html).toContain('/assets/'); // built Vite bundle reference
+    expect(html).toContain('id="root"');
   });
 
   it('404s unknown static paths and traversal attempts', async () => {

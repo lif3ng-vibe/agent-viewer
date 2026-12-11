@@ -164,8 +164,33 @@ async function verify(label, home, excerpts) {
     const pageRes = await fetch(`${url}/`);
     const page = await pageRes.text();
     check(
-      'GET / -> 200 text/html placeholder page',
-      pageRes.status === 200 && page.includes('AgentViewer') && (pageRes.headers.get('content-type') ?? '').includes('text/html'),
+      'GET / -> 200 text/html Web UI entry page',
+      pageRes.status === 200 &&
+        page.includes('AgentViewer') &&
+        page.includes('/assets/') &&
+        page.includes('id="root"') &&
+        (pageRes.headers.get('content-type') ?? '').includes('text/html'),
+    );
+    // Requirement #5 (AC-F6.2): the entry bundle referenced by the page must
+    // itself be reachable and served as JavaScript.
+    const assetMatch = /<script[^>]+src="(\/assets\/[^"]+)"/.exec(page);
+    if (assetMatch) {
+      const jsRes = await fetch(`${url}${assetMatch[1]}`);
+      check(
+        `GET ${assetMatch[1]} -> 200 text/javascript`,
+        jsRes.status === 200 && (jsRes.headers.get('content-type') ?? '').includes('text/javascript'),
+      );
+    } else {
+      check('GET / -> references an /assets/ entry script', false, 'no <script src="/assets/…"> found');
+    }
+
+    // F-3 fix (requirement #5 §8.4): limit=0 must be rejected, not answered
+    // with an empty page whose cursor never advances.
+    const zeroLimitRes = await fetch(`${url}/api/sessions?limit=0`);
+    check(
+      'GET /api/sessions?limit=0 -> 400 (F-3 guard)',
+      zeroLimitRes.status === 400,
+      `got ${zeroLimitRes.status}`,
     );
 
     const agentsRes = await fetch(`${url}/api/agents`);
@@ -217,7 +242,7 @@ async function verify(label, home, excerpts) {
 console.log('AgentViewer smoke test');
 await verify('pass 1: packaged artifact on fixtures home', fixturesHome, {
   expectAgentIds: ['claude-code', 'codex', 'pi'],
-  expectMinSessions: 13,
+  expectMinSessions: 14,
   print: true,
 });
 
