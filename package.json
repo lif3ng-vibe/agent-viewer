@@ -1,0 +1,43 @@
+{
+  "name": "agent-viewer",
+  "version": "0.1.0",
+  "description": "Browse local AI coding agent sessions (Claude Code, Codex, PI) in your browser",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "agent-viewer": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "public",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . && npm run typecheck",
+    "test": "npm run build && vitest run",
+    "smoke": "npm run build && npm pack && node scripts/smoke.mjs",
+    "prepublishOnly": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@eslint/js": "^9.39.0",
+    "eslint": "^9.39.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.75.0",
+    "tsup": "^8.0.0",
+    "vitest": "^2.1.9"
+  }
+}

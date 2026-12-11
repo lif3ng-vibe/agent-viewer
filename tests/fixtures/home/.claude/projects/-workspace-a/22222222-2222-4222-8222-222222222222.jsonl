@@ -1,0 +1,3 @@
+{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-11T09:10:00.000Z","sessionId":"22222222-2222-4222-8222-222222222222","content":"queued prompt"}
+{"type":"attachment","timestamp":"2026-12-11T09:10:00.100Z","attachment":{"type":"file","filename":"plan.md"}}
+{"type":"last-prompt","timestamp":"2026-12-11T09:10:00.200Z","prompt":"a prompt that never got a reply"}

@@ -1,0 +1,2 @@
+{"type":"session","version":"0.0.80","id":"sess_eeee"}
+{"type":"message","message":{"id":"p1","role":"user","timestamp":1765453200000,"content":[{"type":"text","text":"hello without cwd"}]},"timestamp":"2026-12-11T11:00:01.000Z"}

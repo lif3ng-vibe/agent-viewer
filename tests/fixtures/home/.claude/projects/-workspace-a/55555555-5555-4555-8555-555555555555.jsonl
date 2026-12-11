@@ -1,0 +1,2 @@
+{"type":"user","message":{"role":"user","content":"no cwd anywhere in this session"},"uuid":"u1","timestamp":"2026-12-11T09:30:00.000Z","sessionId":"55555555-5555-4555-8555-555555555555"}
+{"type":"assistant","message":{"id":"msg_N","type":"message","role":"assistant","model":"test-model","content":[{"type":"text","text":"acknowledged"}]},"uuid":"a1","timestamp":"2026-12-11T09:30:01.000Z","sessionId":"55555555-5555-4555-8555-555555555555"}
