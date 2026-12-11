@@ -7,6 +7,8 @@
 > **输入**: requirement.md（需求定型文档）
 > **生成时间**: 2026-12-11
 
+> **修订（r2，2026-12-11）**：按独立评审报告（`docs/review.md`）落实实现前修正——P0：F2、F3；P1：F1、F4、F11、F12；并细化 P2 项（F5、F6、F7、F8、F13、F14），标注 P3 已知限制（F9、F10）。修正处以「**（评审修正 Fx）**」标记，**与本文其他章节冲突时以修正为准**。修正过程中另用本机真实 Claude Code 会话样本（482KB / 73 行）复核了三处事实：行类型过滤应为白名单制、assistant 行 `message.id` 确实重复（最多 1 id 拆 4 行）、同一会话内 `cwd` 可能变化（需取首条）。
+
 ---
 
 ## 1. 设计目标
@@ -134,8 +136,10 @@ interface SessionSummary {
   fileSize: number;        // 字节
   startTime: string;       // ISO 时间（会话开始）
   lastModified: string;    // ISO 时间（文件最后修改）
-  messageCount: number;    // 消息行数（不含元数据）
-  summary: string;         // 首条 user 消息截断摘要
+  messageCount: number;    // 消息行数：被展示的原始消息行数（user/assistant 行数，Claude Code 按 message.id 合并前；PI 为 message 行数）
+  messageCountEstimated: boolean; // （评审修正 F2）true 时 messageCount 为按文件大小估算的近似值，非逐行统计结果
+  displayName?: string;    // （评审修正 F4）PI session_info.name；存在时列表优先展示，summary 作为次要信息
+  summary: string;         // 首条 user 消息截断摘要（100 字符；无 user 消息时为空字符串）
 }
 
 /** 会话详情中的单条消息（统一抽象） */
@@ -151,7 +155,9 @@ type MessageBlock =
   | { type: "text"; text: string }
   | { type: "thinking"; text: string; redacted?: boolean }
   | { type: "toolCall"; id: string; name: string; arguments: Record<string, any> }
-  | { type: "toolResult"; toolCallId: string; toolName: string; content: string; isError: boolean };
+  | { type: "toolResult"; toolCallId: string; toolName: string; content: string; isError: boolean }
+  // （评审修正 F3）PI bashExecution 消息专用块：command/output/exitCode 原样承载，前端按块类型渲染
+  | { type: "bashExecution"; command: string; output: string; exitCode?: number; isError: boolean };
 
 /** 会话详情 */
 interface SessionDetail {
@@ -229,11 +235,16 @@ const adapterRegistry: AgentAdapter[] = [
 | 逆向解码 | 将 `-` 还原：需启发式处理（`-` 可能原本是 `/` 或 `.`，无法精确还原，方案见 6.1.1） |
 | 文件格式 | 每行一个 JSON，`type` 字段区分行类型 |
 
-**行类型过滤**：
-- **展示**：`type === "user"` 或 `type === "assistant"`
-- **忽略**：`queue-operation`、`attachment`、`api-request` 等元数据行
+**行类型过滤**（评审修正 F11 关联，白名单制）：
+- **展示**：`type === "user"` 或 `type === "assistant"` 的行
+- **忽略**：其余所有 `type` 值一律默认忽略。采用**白名单制**而非黑名单——实测样本中元数据行包括 `queue-operation`、`attachment`、`api-request`、`atis-latch`、`last-prompt`、`api-request-shape`、`api-request-blob`、`tools-used` 等，且会随 Claude Code 版本新增，黑名单无法穷举
+- **例外忽略**：`type === "user"` 且 `isMeta === true` 或 `isSidechain === true` 的行（注入元信息 / subagent 内部消息），v1 不展示
 
-**消息合并**：同一助手消息的内容块会拆成多行且 `message.id` 相同。解析时按 `message.id` 分组，将 `text`/`thinking`/`tool_use`/`tool_result` 块合并为一条消息。
+**消息合并**（评审修正 F11）：**仅对 `type === "assistant"` 的行**按 `message.id` 分组合并——同一助手消息的内容块会拆成多行且 `message.id` 相同（实测：同一 id 最多拆为 4 行），将各行内的 `text`/`thinking`/`tool_use` 块按行序合并为一条消息。**`type === "user"` 的行一律按行独立处理，不参与 `message.id` 合并。**
+
+**user 行与 tool_result**：`type === "user"` 行的 `message.content` 若为 `tool_result` 块数组，该行映射为 `role: "toolResult"` 的消息（`tool_use_id` → `toolCallId`）；纯文本 user 行映射为 `role: "user"`。顶层 `toolUseResult` 字段仅作辅助信息，不参与映射。
+
+**消息顺序**：以文件行序为主序（实测：user/assistant 展示行均含 `timestamp`，行序即时间序）；`timestamp` 仅用于展示，不作为排序依据。
 
 **content 格式**：
 - `message.content` 可能是字符串（纯文本），或内容块数组：
@@ -250,7 +261,7 @@ const adapterRegistry: AgentAdapter[] = [
 Claude Code 的编码将 `/` 和 `.` 都替换为 `-`，导致逆向解码存在歧义（如 `my-project` 可能来自 `/my/project` 或 `/my.project` 或 `/my-project`）。
 
 **方案**：
-1. **优先使用文件内 `cwd` 字段**：Claude Code 每行都带 `cwd`，读取首条消息行即可获得精确工作目录，无需逆向解码目录名。
+1. **优先使用文件内 `cwd` 字段**：Claude Code 每行都带 `cwd`，**取第一条展示行（首个 user/assistant 行）的 `cwd`** 作为工作目录，无需逆向解码目录名。注意同一会话内 `cwd` 可能变化（实测样本同时出现 `/workspace` 与 `/workspace/agent-viewer`），取首条即会话开始时的工作目录。
 2. **回退解码**：若文件无法读取或无 `cwd` 字段，则将 `-` 还原为 `/` 作为近似路径展示，并标注「路径为推测」。
 3. 列表展示以 `cwd` 精确值为准，目录名仅作为分组键。
 
@@ -316,6 +327,7 @@ decodeDirName(dirName):
 | `session` | 忽略（元信息，但提取 `cwd`/`id`/`version`） |
 | `model_change` | 忽略 |
 | `thinking_level_change` | 忽略 |
+| `context_edit` | 忽略（**评审修正 F1**：上下文编辑，v1 不还原模型上下文修改） |
 | `message` | **展示**（按 `message.role` 进一步过滤） |
 | `compaction` | 忽略（v1 不展示压缩摘要） |
 | `branch_summary` | 忽略（v1 不展示分支摘要） |
@@ -323,7 +335,10 @@ decodeDirName(dirName):
 | `custom` | 忽略 |
 | `custom_message` | 忽略（v1） |
 | `label` | 忽略 |
-| `session_info` | 提取 `name` 作为会话显示名（如有） |
+| `session_info` | 提取 `name` 作为会话显示名（如有），写入 `SessionSummary.displayName`（评审修正 F4） |
+| 其他/未知值 | 默认忽略（白名单制，与 Claude Code 一致） |
+
+> **已知限制（评审 F9/F10）**：`custom_message`（含 `display: true` 的扩展展示消息）与 `compaction` 的早期对话摘要在 v1 均不展示；查看含扩展消息或已压缩的会话时会缺失这部分上下文，后续版本考虑支持。
 
 **message.role 过滤**：
 
@@ -333,30 +348,51 @@ decodeDirName(dirName):
 | `user` | 展示为 user 消息 |
 | `assistant` | 展示为 assistant 消息 |
 | `toolResult` | 展示为 toolResult 消息 |
-| `bashExecution` | 展示为 user 消息（标注为 bash 执行） |
+| `bashExecution` | 展示为 user 消息（标注为 bash 执行），字段映射见下「bashExecution 映射」 |
 | `custom` | v1 忽略 |
 | `branchSummary` | 忽略 |
 | `compactionSummary` | 忽略 |
+
+**bashExecution 映射**（评审修正 F3）：
+
+BashExecutionMessage 没有 `content` 内容块数组，结构与 user/assistant 消息完全不同，字段直接映射为统一模型（`SessionMessage.role = "user"`，单个 `bashExecution` 块承载全部字段）：
+
+```
+{ role: "bashExecution", command, output, exitCode, cancelled, truncated, fullOutputPath? }
+  → SessionMessage {
+      role: "user",
+      blocks: [{
+        type: "bashExecution",
+        command:  command,                       // 原样保留，前端渲染时加 "$ " 前缀
+        output:   output,                        // 标准输出 + 标准错误
+        exitCode: exitCode,                      // 可能为 undefined
+        isError:  exitCode !== undefined && exitCode !== 0
+      }]
+    }
+```
+
+- `cancelled`、`truncated`、`fullOutputPath`：v1 忽略（`fullOutputPath` 可作为后续增强：超长输出落盘时读取完整输出）。
+- 前端按块 `type === "bashExecution"` 专门渲染（命令 + 输出 + 退出码），不与普通 user 文本混排。
 
 **content 块映射**：
 
 | PI 原始块 `type` | 统一模型块 |
 |------------------|-----------|
 | `text` | `{ type: "text", text }` |
-| `thinking` | `{ type: "thinking", text: thinking, redacted }` |
+| `thinking` | `{ type: "thinking", text, redacted }`——**读取 PI 的 `thinking` 字段写入统一模型的 `text`**（评审修正 F5：PI 的 `ThinkingContent` 字段为 `thinking`/`thinkingSignature`/`redacted`，没有 `text` 字段）。`redacted` 为可选；为 `true` 时 `thinking` 可能为空字符串，此时渲染「思考内容已隐藏」而非空面板 |
 | `toolCall` | `{ type: "toolCall", id, name, arguments }` |
 | `image` | v1 展示为 `{ type: "text", text: "[image]" }` |
 
-**toolResult 消息**：
+**toolResult 消息**（评审修正 F12）：
 - `message.toolCallId` → `toolResult.toolCallId`
 - `message.toolName` → `toolResult.toolName`
-- `message.content`（TextContent[]）→ 拼接为 `toolResult.content` 字符串
+- `message.content` 类型为 **`(TextContent | ImageContent)[]`**（原文误标为 `TextContent[]`）：`TextContent` 块的 `text` 顺序拼接为 `toolResult.content` 字符串；`ImageContent` 块按上方 `image` 规则展示为 `[image]` 占位
 - `message.isError` → `toolResult.isError`
 
 **树结构处理**：
 - PI 会话是树结构（`id`/`parentId`），存在分支。
 - **v1 方案**：按文件行顺序展示（线性遍历），不还原树结构。每行按出现顺序作为消息序列。
-- 后续版本可考虑分支切换展示。
+- **已知限制（评审修正 F14）**：对有分支的会话，线性遍历会把不同分支的消息按写入顺序**交错**展示，可能不构成任何一条连贯的对话流。v1 接受此限制；后续版本可考虑分支切换视图或标注 `parentId` 关系。
 
 **时间字段**：
 - 顶层 `timestamp`：ISO 8601 字符串（用于排序）
@@ -427,6 +463,8 @@ decodeDirName(dirName):
 | GET | `/api/health` | 健康检查 |
 
 - 所有响应为 JSON
+- 响应体字段与 §4.1 数据模型一致：`/api/agents` 返回 `AgentInfo[]`，`/api/sessions` 返回 `SessionSummary[]`（含 `messageCountEstimated`、`displayName?`），`/api/sessions/:id` 返回 `SessionDetail`
+- 错误响应统一为 `{ "error": string }`；未知会话 ID 或路径校验失败返回 404，参数非法返回 400
 - 会话详情分页：每页 N 条消息（默认 50），前端滚动到底部时请求下一页
 - 会话 ID 采用 URL-safe 编码（`agentId:dirName:fileName` 的 base64 或类似方案）
 
@@ -443,6 +481,7 @@ npx agent-viewer
 
 - 端口选择：优先尝试固定端口（如 7432），被占用则自动递增，或使用 0（系统分配）后读取实际端口
 - 浏览器自动打开：使用 `open`（macOS）/ `xdg-open`（Linux）/ `start`（Windows）跨平台库
+- **无图形环境降级（评审修正 F6）**：SSH / Docker / CI 等 headless 环境下打开浏览器会失败或无效。打开失败（或 `--no-browser` 参数传入）时，在终端打印访问地址并提示手动打开，如：`AgentViewer is running at http://127.0.0.1:<port>`。CLI 预留 `--no-browser` 参数
 
 ---
 
@@ -454,9 +493,11 @@ npx agent-viewer
 |------|------|
 | 范围限定 | 仅扫描已知 Agent 路径（`~/.claude/projects`、`~/.codex/sessions`、`~/.pi/agent/sessions`），不递归扫描整个 HOME |
 | 并行扫描 | 多个 Agent 目录并行扫描（Promise.all） |
-| 元信息优先 | 列表阶段仅读取 `fs.stat`（大小、修改时间）+ 首行/尾行提取摘要，不全量读取文件 |
-| 摘要提取 | 读取文件前 N 行（N=20），找到首条 `user` 消息提取摘要（截断至 100 字符），随即关闭文件句柄 |
-| 消息计数 | 列表阶段可按行数快速统计（逐行计数 `type` 匹配的消息行），或延迟到详情加载时精确计算 |
+| 元信息优先 | `fs.stat` 获取大小与修改时间；**文件内容不做全量加载**（不构建完整对象、不整文件驻留内存），内容解析一律走下面的单次流式读取 |
+| 单次流式扫描（评审修正 F2，选定方案） | 每个会话文件只做**一次**流式读取（`fs.createReadStream` 按行）：逐行仅解析顶层 `type` 字段（以及提取摘要所需的极少量字段），一边计数消息行、一边在遇到首条 user 消息时提取摘要（截断至 100 字符）；提取到摘要后不再解析行内容，仅计数直到文件读完，随即关闭句柄。不做第二次读取 |
+| 消息计数语义 | `messageCount` = 被展示的原始消息行数（Claude Code 为 `type ∈ {user, assistant}` 的行数，即按 `message.id` 合并前；PI 为 `message` 行数）。它与详情页合并后的消息条数可以不同，此为明确定义而非缺陷 |
+| 大文件估算 | 文件 ≤ 50MB（阈值常量可注入以便测试）时 `messageCount` 为精确值且 `messageCountEstimated = false`；> 50MB 时跳过流式计数，按「已扫描样本的平均行大小 × 文件大小」估算，并置 `messageCountEstimated = true`（数据模型见 §4.1）。摘要仍取自前 20 行 |
+| 空文件 / 仅 header（评审修正 F8） | 空文件或仅含 header 行的会话**保留在列表中**：`messageCount = 0`、`summary = ""`、`workingDir` 回退为目录名解码值（标注推测）；详情接口返回 `messages: []`。不排除、不报错 |
 
 ### 8.2 详情加载
 
@@ -465,6 +506,7 @@ npx agent-viewer
 | 流式分页 | 按行偏移分页读取，每页 N 条消息（默认 50） |
 | 随机访问 | JSONL 按行分隔，使用行号偏移定位；可在扫描阶段记录消息行索引 |
 | 大文件处理 | 文件 > 1MB 时强制分页；前端虚拟滚动渲染长列表 |
+| 损坏行容错（评审修正 F7） | 单行 `JSON.parse` 失败时**跳过该行**（可选 debug 日志），不抛异常、不中断整体读取。Agent 正在写入时文件最后一行可能是不完整 JSON（半行），按同一规则跳过；不因并发写入而崩溃 |
 | 缓存 | 会话详情可做内存缓存（LRU），避免重复读取同一文件 |
 
 ### 8.3 性能预期
@@ -484,7 +526,7 @@ npx agent-viewer
 | 网络监听 | HTTP 服务**仅绑定 `127.0.0.1`**，不监听 `0.0.0.0`，拒绝外部连接 |
 | 数据不出本地 | v1 不发起任何网络请求（不上传、不遥测、不更新检查） |
 | 只读 | 所有文件操作使用 `fs.readFile`/`fs.createReadStream`，不使用写入/删除 API |
-| 路径安全 | API 参数校验，会话文件路径必须在已知 Agent 根目录下，防止路径遍历攻击 |
+| 路径安全 | API 参数校验，会话文件路径必须在已知 Agent 根目录下，防止路径遍历攻击。**具体校验步骤（评审修正 F13）**：① 会话 ID（`agentId:dirName:fileName`）解析出的 `dirName`/`fileName` 段不得包含路径分隔符、`..` 段或 NUL 字符，含则直接拒绝；② 用 `path.resolve()` 分别规范化请求路径与 Agent 根目录；③ 校验 `resolvedPath === resolvedRoot || resolvedPath.startsWith(resolvedRoot + path.sep)`，不满足即拒绝（返回 404）。不做简单的字符串前缀检查 |
 | 端口隔离 | 随机端口 + 127.0.0.1，降低端口冲突与外部探测风险 |
 | 敏感内容 | 会话文件可能含密钥、密令等敏感信息，v1 仅本地展示，不做任何脱敏（因为是本人查看自己的会话）；后续联网版本需增加脱敏与授权机制 |
 
@@ -639,7 +681,7 @@ class RemoteProvider implements SessionProvider {
 | A4 | npm 包名为 `agent-viewer` | requirement.md Q3 假设，待确认 |
 | A5 | 单机会话数 < 10000 | requirement.md 假设4 |
 | A6 | PI 目录名编码规则为 `--<path>--`（path 去前导分隔符，`/`/`\`/`:` → `-`） | 官方文档 session-format.md 确认 |
-| A7 | Claude Code 格式遵循 requirement.md 描述（2026-12-11 实测） | 任务线索 |
+| A7 | Claude Code 解析规则基于本机真实样本复核（2026-12-11，482KB / 73 行）：行类型过滤为白名单制、assistant 行 `message.id` 重复（最多 1 id 拆 4 行）、user 行承载 `tool_result` 块、同一会话内 `cwd` 可能变化、展示行均含 `timestamp` | 本机实测样本复核（见修订记录） |
 | A8 | Codex 格式遵循通用经验描述 | 任务线索（未实测） |
 | A9 | v1 线性展示 PI 树结构会话（不还原分支） | 简化 v1 范围 |
 
