@@ -9,6 +9,10 @@ import { installIntersectionObserverStub, mockFetch, mockFetchRaw } from '../tes
 
 const BASE_PROPS = { agentName: 'Claude Code', agentId: 'claude-code', active: true, onBack: vi.fn() };
 
+const AGENTS = [
+  { id: 'claude-code', name: 'Claude Code', sessionRootPath: '/h/.claude/projects', detected: true, sessionCount: 1 },
+];
+
 function pageOf(partial: {
   offset: number;
   count: number;
@@ -145,5 +149,27 @@ describe('SessionDetail pagination (AC-F3.6 / AC-F3.7)', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole('button', { name: /返回列表/ }));
     expect(onBack).toHaveBeenCalledTimes(2);
+  });
+
+  it('resolves the header Agent name from detail.agentId when no agent filter is set (FR-3 header meta)', async () => {
+    mockFetch(() => pageOf({ offset: 0, count: 1, hasMore: false, nextOffset: 1 }));
+    render(<SessionDetail {...BASE_PROPS} agentName={null} agentId="" agents={AGENTS} sessionId="session-1" />);
+    await waitFor(() => expect(screen.getByText('message 1')).toBeTruthy());
+    const heading = screen.getByRole('heading', { name: /会话详情/ });
+    expect(heading.textContent).toContain('Claude Code');
+    expect(heading.textContent).toContain('会话详情');
+  });
+
+  it('falls back to the raw agentId when /api/agents cannot resolve the name (design §3.4)', async () => {
+    mockFetch(() => pageOf({ offset: 0, count: 1, hasMore: false, nextOffset: 1 }));
+    render(<SessionDetail {...BASE_PROPS} agentName={null} agentId="" agents={[]} sessionId="session-1" />);
+    await waitFor(() => expect(screen.getByText('message 1')).toBeTruthy());
+    expect(screen.getByRole('heading', { name: /会话详情/ }).textContent).toContain('claude-code');
+  });
+
+  it('moves keyboard focus to the 返回列表 button when the detail opens (AC-F8.2)', async () => {
+    mockFetch(() => pageOf({ offset: 0, count: 1, hasMore: false, nextOffset: 1 }));
+    render(<SessionDetail {...BASE_PROPS} sessionId="session-1" />);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /返回列表/ })));
   });
 });

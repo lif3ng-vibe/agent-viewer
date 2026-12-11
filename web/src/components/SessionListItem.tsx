@@ -23,6 +23,7 @@ export function SessionListItem({ session, showAgent, onOpen }: SessionListItemP
     <li>
       <button
         type="button"
+        data-session-id={session.id}
         onClick={() => onOpen(session.id)}
         title={title.length > 0 ? title : '空会话'}
         className="w-full rounded-lg border border-transparent px-3 py-2.5 text-left focus-visible:border-sky-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 hover:bg-slate-50 dark:hover:bg-slate-800/60"

@@ -8,7 +8,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import App from './App';
-import { mockFetch, mockFetchNetworkFailure } from './test/testUtils';
+import { mockFetch, mockFetchNetworkFailure, stubMatchMedia } from './test/testUtils';
 
 const AGENTS = [
   { id: 'claude-code', name: 'Claude Code', sessionRootPath: '/h/.claude/projects', detected: true, sessionCount: 2 },
@@ -162,5 +162,56 @@ describe('App journey: 选 Agent → 看列表 → 点开详情 (AC-F7.1)', () =
     expect(alerts.length).toBeGreaterThanOrEqual(1);
     expect(alerts.some((a) => a.textContent.includes('服务不可达'))).toBe(true);
     expect(alerts.some((a) => a.textContent.includes('无法连接本地服务'))).toBe(true);
+  });
+
+  it('shows the Agent name in the detail header without an agent filter and restores row focus on back (FR-3 / AC-F8.2)', async () => {
+    const user = userEvent.setup();
+    setupApi();
+    render(<App />);
+
+    // Open a detail from the unfiltered (全部会话) list — the default journey.
+    const row = await screen.findByRole('button', { name: /Demo listing session/ });
+    await user.click(row);
+    await waitFor(() => expect(screen.getByText('Here are the files.')).toBeTruthy());
+
+    // FR-3 header meta carries the Agent even though no agent filter is set.
+    const heading = screen.getByRole('heading', { name: /会话详情/ });
+    expect(heading.textContent).toContain('PI');
+    expect(heading.textContent).toContain('会话详情');
+
+    // Focus lands on 返回列表 so the keyboard path continues inside the detail.
+    const backButton = screen.getByRole('button', { name: /返回列表/ });
+    await waitFor(() => expect(document.activeElement).toBe(backButton));
+
+    await user.click(backButton);
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
+    // Focus returns to the row that opened the detail (no restart from <body>).
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: /Demo listing session/ })),
+    );
+  });
+
+  it('manages focus in the filter drawer: open moves focus in, Escape closes back to the hamburger (AC-F8.2)', async () => {
+    // Pin the viewport below the lg breakpoint so the rail is the drawer overlay.
+    stubMatchMedia(false);
+    const user = userEvent.setup();
+    setupApi();
+    render(<App />);
+    await screen.findByRole('button', { name: '筛选 Agent：Claude Code（2 个会话）' });
+
+    const hamburger = screen.getByRole('button', { name: '筛选' });
+    await user.click(hamburger);
+    expect(hamburger.getAttribute('aria-expanded')).toBe('true');
+
+    // Focus moves into the drawer and the content behind the overlay is inert.
+    const closeButton = screen.getByRole('button', { name: '关闭筛选面板' });
+    await waitFor(() => expect(document.activeElement).toBe(closeButton));
+    expect(screen.getByRole('main').getAttribute('inert')).not.toBeNull();
+
+    // Escape closes the drawer and hands focus back to the hamburger.
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.activeElement).toBe(hamburger));
+    expect(hamburger.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('main').getAttribute('inert')).toBeNull();
   });
 });

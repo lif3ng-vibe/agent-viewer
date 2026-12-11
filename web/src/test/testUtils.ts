@@ -41,6 +41,47 @@ export function mockFetchNetworkFailure() {
   return fetchMock;
 }
 
+/**
+ * Pin the `lg` breakpoint for the responsive App shell. jsdom implements
+ * `matchMedia` against its default 1024px viewport (which *matches*
+ * `min-width: 64rem`), so tests that exercise the mobile drawer must pin the
+ * viewport mode explicitly.
+ */
+export function stubMatchMedia(matches: boolean) {
+  const listeners = new Set<(event: { matches: boolean }) => void>();
+  const queryList = {
+    matches,
+    media: '(min-width: 64rem)',
+    onchange: null,
+    addEventListener(type: string, listener: (event: { matches: boolean }) => void) {
+      if (type === 'change') listeners.add(listener);
+    },
+    removeEventListener(type: string, listener: (event: { matches: boolean }) => void) {
+      if (type === 'change') listeners.delete(listener);
+    },
+    addListener(listener: (event: { matches: boolean }) => void) {
+      listeners.add(listener);
+    },
+    removeListener(listener: (event: { matches: boolean }) => void) {
+      listeners.delete(listener);
+    },
+    dispatchEvent() {
+      return false;
+    },
+  };
+  const stub = vi.fn(() => queryList);
+  vi.stubGlobal('matchMedia', stub);
+  return {
+    queryList,
+    /** Simulate crossing the breakpoint in either direction. */
+    change(next: boolean) {
+      queryList.matches = next;
+      for (const listener of listeners) listener({ matches: next, media: queryList.media } as MediaQueryListEvent);
+    },
+    stub,
+  };
+}
+
 /** Return a non-2xx JSON error response. */
 export function mockFetchError(status: number, body: unknown) {
   const fetchMock = vi.fn(async () => ({

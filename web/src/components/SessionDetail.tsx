@@ -2,10 +2,13 @@
  * Session detail (FR-3): header meta, message stream in interface order, and
  * append-only pagination with the F-3 stall guard.
  */
+import { useEffect, useRef } from 'react';
+
 import { useSessionDetail } from '../hooks/useSessionDetail';
 import { useInView } from '../hooks/useInView';
 import { formatDateTime } from '../lib/format';
 import { DETAIL_PAGE_SIZE } from '../lib/pagination';
+import type { AgentInfo } from '../lib/types';
 import { StatusPanel } from './StatusPanel';
 import { MessageView } from './blocks/MessageView';
 
@@ -14,12 +17,14 @@ export interface SessionDetailProps {
   /** Agent display name resolved from /api/agents; falls back to the raw id. */
   agentName: string | null;
   agentId: string;
+  /** /api/agents result — used to resolve the header Agent name from the detail's own agentId when no filter is set (design §3.4). */
+  agents?: AgentInfo[];
   /** False while the list pane is on screen — pauses the scroll sentinel. */
   active: boolean;
   onBack: () => void;
 }
 
-export function SessionDetail({ sessionId, agentName, agentId, active, onBack }: SessionDetailProps) {
+export function SessionDetail({ sessionId, agentName, agentId, agents = [], active, onBack }: SessionDetailProps) {
   const detail = useSessionDetail(sessionId);
   const sentinelRef = useInView<HTMLDivElement>(
     active && detail.status === 'ready' && detail.nextOffset !== null && !detail.loadingMore && detail.appendError === null,
@@ -27,20 +32,45 @@ export function SessionDetail({ sessionId, agentName, agentId, active, onBack }:
   );
 
   const meta = detail.detail;
+  const backButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  // Keyboard focus (AC-F8.2): entering the detail lands on 「返回列表」, so the
+  // next Tab continues inside the detail instead of restarting from <body>.
+  useEffect(() => {
+    if (active) backButtonRef.current?.focus({ preventScroll: true });
+  }, [active]);
+
+  // FR-3 header: the Agent name is resolved from /api/agents by agentId — from
+  // the active filter first, otherwise from the detail's own agentId (design
+  // §3.4: 反查不到显示 agentId 原文).
+  const agentLabel =
+    agentName ??
+    (meta !== null
+      ? (agents.find((agent) => agent.id === meta.agentId)?.name ?? meta.agentId)
+      : agentId.length > 0
+        ? agentId
+        : null);
 
   return (
     <div className="flex h-full flex-col">
       <div className="border-b border-slate-200 px-4 py-3 dark:border-slate-700">
         <button
           type="button"
+          ref={backButtonRef}
           onClick={onBack}
           className="mb-2 inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-sm font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
         >
           <span aria-hidden="true">←</span> 返回列表
         </button>
         <h2 className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">
-          {agentName ?? agentId}
-          <span className="ml-2 font-normal text-slate-500 dark:text-slate-400">会话详情</span>
+          {agentLabel !== null && agentLabel.length > 0 ? (
+            <>
+              {agentLabel}
+              <span className="ml-2 font-normal text-slate-500 dark:text-slate-400">会话详情</span>
+            </>
+          ) : (
+            <span className="font-normal text-slate-500 dark:text-slate-400">会话详情</span>
+          )}
         </h2>
         {meta !== null && (
           <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
@@ -62,7 +92,7 @@ export function SessionDetail({ sessionId, agentName, agentId, active, onBack }:
               <dt>消息</dt>
               <dd>
                 {meta.totalMessages} 条
-                <span className="ml-1 text-slate-400 dark:text-slate-500" title="合并后的消息总数，与会话列表的原始行数口径不同">
+                <span className="ml-1 text-slate-500 dark:text-slate-400" title="合并后的消息总数，与会话列表的原始行数口径不同">
                   （合并后）
                 </span>
               </dd>

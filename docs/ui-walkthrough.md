@@ -16,6 +16,7 @@
 | 旅程 A/B/安全（真实 $HOME，10 个真实 Claude Code 会话） | `node dist/cli.js`（默认 OS home） | ✅ 全部通过 |
 | 旅程 C（**npx 打包产物**） | `npx -y file:./agent-viewer-0.1.0.tgz --home tests/fixtures/home` | ✅ 全部通过 |
 | 冒烟（含新「首页可访问」断言 + `limit=0`→400 断言） | `npm run smoke`（npx 双 pass） | ✅ SMOKE PASSED |
+| **评审修复复测轮**（2026-12-11 测试验证节点：M-1/M-2/M-3 修复后，fixtures + 真实 $HOME + npx 产物三环境重跑全量走查，新增抽屉焦点走查与对比度走查） | 同上三环境 | ✅ 全部通过（fixtures 54 项断言 / 真实 $HOME 39 项 / npx 54 项，exit 0） |
 
 ---
 
@@ -29,7 +30,9 @@
   `筛选目录：/workspace/a（6 个会话） | 筛选目录：/workspace/demo（4 个会话） | 筛选目录：/workspace（1 个会话） | …`
 - 列表首行（摘要 + 目录 + 时间 + 消息数）：
   `<script>alert(1)</script> please render this <img src=x onerror=alert(1)> safely · Claude Code · /workspace/xss · 2026/12/11 07:03 · 4 条`
-- 详情头部：`← 返回列表 · 会话详情 · 目录 /workspace/xss · 开始 2026/12/11 08:50 · 消息 4 条（合并后）`
+- 详情头部：`← 返回列表 · Claude Code · 会话详情 · 目录 /workspace/xss · 开始 2026/12/11 08:50 · 消息 4 条（合并后）`
+  （**M-1 修复后**：默认「全部会话」路径打开详情时，头部按 `detail.agentId` 经 `/api/agents` 反查补齐 Agent 名称；
+  走查脚本已把「头部含 Agent 名」作为常驻断言。）
 - 打开会话后 hash：`#/session/Y2xhdWRlLWNvZGU6LXdvcmtzcGFjZS14c3M6…`（可刷新/分享）
 - 「← 返回列表」后列表恢复，筛选状态保持在 hash 中。
 
@@ -38,7 +41,10 @@
 - Agent 概览：`筛选 Agent：Claude Code（10 个会话）`；目录选项 `/workspace（10 个会话）`
 - 列表首行（真实会话，更新时间倒序首位）：
   `# 节点任务书 ## 执行角色 开发实现 … · Claude Code · /workspace · 2026/12/11 07:17 · 698 条`
-- 详情头部：`目录 /workspace · 开始 2026/12/11 06:16 · 消息 473 条（合并后）`
+- 详情头部：`目录 /workspace · 开始 2026/12/11 06:16 · 消息 473 条（合并后）`（修复前记录，缺 Agent 名 —— 即评审 M-1 的证据）
+- **复测轮（M-1/M-2/M-3 修复后）**：真实 $HOME 重扫到 13 个会话，打开详情头部为
+  `← 返回列表 · Claude Code · 会话详情 · 目录 /workspace · 开始 2026/12/11 07:40 · 消息 139 条（合并后）`；
+  分页实测 50 → 100 条，抽屉焦点 / 对比度走查同轮通过（39 项断言全过，exit 0）。
 - **分页实测**：首屏 `limit=50` 渲染 50 条 → 点击「加载更多」追加至 **100 条**，已有消息不重置、不跳顶
   （AC-F3.6）。`totalMessages=473`（合并后口径）与列表 `messageCount=698`（原始行数口径）分别标注，未混用。
 
@@ -83,10 +89,38 @@ npx -y file:./agent-viewer-0.1.0.tgz --no-browser --port 0 --home tests/fixtures
 - ✅ 渲染期间 `console.error` 为空（React 未崩溃）
 - 另有组件级注入套件 `web/src/security/xss.test.tsx`（13 断言）与生产构建共同构成两道防线。
 
+## 移动端抽屉焦点走查（AC-F8.2 / 评审 M-3 修复项）
+
+> 复测轮新增。把 jsdom 的 `matchMedia` 钉在断点以下（jsdom 自带实现按默认 1024px 视口求值，
+> 会命中 `min-width: 64rem`），在**生产 bundle** 中驱动 <1024px 抽屉的真实开合：
+
+- ✅ 抽屉关闭时主区无 `inert`；打开后主区 `inert`（Tab 不穿透到遮罩后的主区内容）
+- ✅ 打开抽屉后焦点自动移入「关闭筛选面板」按钮（`document.activeElement` 实测）
+- ✅ `Escape` 关闭抽屉，焦点归还汉堡按钮（`aria-expanded` true → false 实测切换）
+- ✅ 关闭后主区 `inert` 移除
+- 组件级等价断言在 `web/src/App.test.tsx`（`stubMatchMedia(false)` + userEvent 键盘）
+
+## 对比度走查（NFR-3 对比度 AA / 评审 M-2 修复项）
+
+> 复测轮新增。解析**构建 CSS** 中的 Tailwind v4 调色板变量（oklch → sRGB 换算），
+> 按 WCAG 公式独立计算替换后的前后景对比度：
+
+| 前景 / 背景（实际搭配） | 实测对比度 | 判定（≥ 4.5:1） |
+|------|------|------|
+| `text-slate-500` / white（浅色正文小字、头部） | 4.77:1 | ✅ |
+| `text-slate-500` / slate-50（浅色卡片底，toolResult 折叠提示） | ≥ 4.5:1 | ✅ |
+| `dark:text-slate-400` / slate-900（深色正文小字、侧栏） | 6.79:1 | ✅ |
+| `dark:text-slate-400` / slate-950（深色页面底） | ≥ 4.5:1 | ✅ |
+
+修复前的 `text-slate-400 dark:text-slate-500` 组合（浅 2.56:1 / 深 3.75:1）已全量替换，源码中不再出现
+（该组合在两主题下均低于 4.5:1，其中几处连 3:1 大字标准都不满足）；输入框 `placeholder:` 同步收紧。
+
 ## 响应式与键盘走查（AC-F8.1 / AC-F8.2）
 
 **说明**：jsdom 无布局引擎，无法做逐像素视口断点验证；以下为「产物级 + 结构级」验证，
 视觉档位以 Tailwind 断点类与构建 CSS 规则为准（这是 headless 沙箱下的验证边界，如实记录）。
+**焦点行为**（打开详情落点 / 返回还原 / 抽屉 Escape）自复测轮起以真实 `document.activeElement` 观测与
+`KeyboardEvent` 派发断言（生产 bundle 实测），不再是纯结构枚举；真实读屏播报与真实焦点环可见性仍需真机人工复核。
 
 - ✅ 构建 CSS 含 `@media (min-width: 64rem)`（= 1024px，`lg:` 双栏档）
 - ✅ 构建产物含抽屉定位类（`fixed inset-y-0`，<1024px 时侧栏收纳为抽屉，`lg:static` 双栏）

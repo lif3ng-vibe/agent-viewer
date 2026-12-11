@@ -24,7 +24,7 @@ export function ToolResultBlock({ block }: { block: MessageBlock }) {
       <div className="mb-1.5 flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
         <span>工具结果 · {toolName}</span>
         {isError && <ErrorBadge />}
-        {long && <span className="text-slate-400 dark:text-slate-500">{countLines(content)} 行，已折叠</span>}
+        {long && <span className="text-slate-500 dark:text-slate-400">{countLines(content)} 行，已折叠</span>}
       </div>
       {long ? (
         <Collapse label="展开完整结果">

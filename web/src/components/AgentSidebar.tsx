@@ -79,7 +79,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
                         {typeof agent.sessionCount === 'number' ? `${agent.sessionCount} 会话` : '-'}
                       </span>
                     </span>
-                    <span className="mt-0.5 block truncate text-xs text-slate-400 dark:text-slate-500">
+                    <span className="mt-0.5 block truncate text-xs text-slate-500 dark:text-slate-400">
                       {agent.sessionRootPath}
                     </span>
                   </button>
@@ -121,19 +121,19 @@ export function AgentSidebar(props: AgentSidebarProps) {
                     {option.workingDir}
                     {option.workingDirEstimated && <span className="text-xs text-amber-600 dark:text-amber-400">（推测）</span>}
                   </span>
-                  <span className="shrink-0 text-xs text-slate-400 dark:text-slate-500">{option.count}</span>
+                  <span className="shrink-0 text-xs text-slate-500 dark:text-slate-400">{option.count}</span>
                 </button>
               </li>
             );
           })}
           {directoryOptions.length === 0 && (
-            <li className="px-2.5 py-1.5 text-xs text-slate-400 dark:text-slate-500">暂无目录（选项来自已加载的会话）</li>
+            <li className="px-2.5 py-1.5 text-xs text-slate-500 dark:text-slate-400">暂无目录（选项来自已加载的会话）</li>
           )}
         </ul>
       </section>
 
       {agentsStatus === 'ready' && agents.length === 0 && (
-        <p className="px-2 text-xs text-slate-400 dark:text-slate-500">
+        <p className="px-2 text-xs text-slate-500 dark:text-slate-400">
           预期扫描路径：{EXPECTED_PATHS.join('、')}
         </p>
       )}

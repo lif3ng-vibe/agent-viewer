@@ -50,7 +50,7 @@ function excerpt(label, value) {
 
 const indexHtml = readFileSync(path.join(pkgDir, 'public', 'index.html'), 'utf8');
 
-async function launchUi() {
+async function launchUi({ narrowViewport = false } = {}) {
   const dom = new JSDOM(indexHtml, {
     url: `${baseUrl}/`,
     runScripts: 'dangerously', // enables window.eval inside the jsdom realm
@@ -64,6 +64,23 @@ async function launchUi() {
         const url = typeof input === 'string' && input.startsWith('/') ? `${baseUrl}${input}` : String(input);
         return fetch(url, init);
       };
+      if (narrowViewport) {
+        // jsdom's own matchMedia evaluates against its default 1024px viewport
+        // (which matches `min-width: 64rem`); pin it below the breakpoint to
+        // exercise the mobile drawer (M-3).
+        window.matchMedia = (query) => ({
+          matches: false,
+          media: query,
+          onchange: null,
+          addEventListener() {},
+          removeEventListener() {},
+          addListener() {},
+          removeListener() {},
+          dispatchEvent() {
+            return false;
+          },
+        });
+      }
     },
   });
   const { window } = dom;
@@ -129,6 +146,24 @@ async function journeyA(label, expectations = {}) {
     excerpt('message count (first page)', String(messageCount));
     excerpt('hash', window.location.hash);
 
+    // M-1 回归：默认「全部会话」路径（无 agentId 筛选）打开详情，头部必须含 Agent 名。
+    const agents = await (await fetch(`${baseUrl}/api/agents`)).json();
+    const headerText = detailHeader.textContent ?? '';
+    check(
+      '详情头部含 Agent 名称（无 Agent 筛选路径，FR-3 头部元信息）',
+      agents.some((a) => headerText.includes(a.name)),
+      `header="${(headerText ?? '').replace(/\s+/g, ' ').slice(0, 60)}"`,
+    );
+
+    // M-3 回归：打开详情后键盘焦点落在「返回列表」按钮。
+    const backButtonEarly = [...doc.querySelectorAll('main button')].find((b) => (b.textContent ?? '').includes('返回列表'));
+    await waitFor(
+      dom,
+      () => (dom.window.document.activeElement === backButtonEarly ? dom.window.document.activeElement : null),
+      'back button focused',
+    );
+    check('打开详情后焦点落在「返回列表」按钮（AC-F8.2）', backButtonEarly !== undefined, '');
+
     // 分页：加载更多按钮把消息追加到流末尾（详情页内，hasMore 时出现）
     const loadMore = [...doc.querySelectorAll('main button')].find((b) => (b.textContent ?? '').includes('加载更多'));
     if (loadMore) {
@@ -144,9 +179,20 @@ async function journeyA(label, expectations = {}) {
     // 返回列表：筛选与滚动状态保留（这里验证列表未卸载 + hash 带回筛选）
     const backButton = [...doc.querySelectorAll('main button')].find((b) => (b.textContent ?? '').includes('返回列表'));
     check('详情提供「← 返回列表」', backButton !== undefined, '');
+    const openedRowId = firstRow.getAttribute('data-session-id');
     backButton.click();
     await waitFor(dom, (d) => [...d.querySelectorAll('main ul li button')], 'list restored');
     check('返回列表后会话列表恢复', doc.querySelectorAll('main ul li button').length > 0, '');
+    // M-3 回归：返回后焦点回到打开详情的那一行（不从 <body> 重新 Tab）。
+    await waitFor(
+      dom,
+      () => {
+        const active = dom.window.document.activeElement;
+        return active && typeof active.getAttribute === 'function' && active.getAttribute('data-session-id') === openedRowId ? active : null;
+      },
+      'row focus restored',
+    );
+    check('返回列表后焦点回到打开详情的那一行（AC-F8.2）', openedRowId !== null && openedRowId.length > 0, `data-session-id=${openedRowId}`);
   } finally {
     window.close();
   }
@@ -288,6 +334,102 @@ async function securityWalkthrough() {
   }
 }
 
+async function drawerWalkthrough() {
+  console.log('\n== 移动端抽屉焦点走查（AC-F8.2 / M-3：<1024px 抽屉）');
+  const dom = await launchUi({ narrowViewport: true });
+  const { window } = dom;
+  try {
+    const doc = window.document;
+    await awaitInitialRender(dom);
+    const main = doc.querySelector('main');
+    const hamburger = [...doc.querySelectorAll('header button')].find((b) => (b.textContent ?? '').includes('筛选'));
+    check('窄视口提供抽屉开关（汉堡按钮）', hamburger !== undefined, '');
+    check('抽屉关闭时主区无 inert', !main.hasAttribute('inert'), '');
+
+    hamburger.click();
+    const closeButton = await waitFor(
+      dom,
+      (d) => [...d.querySelectorAll('nav button')].find((b) => (b.getAttribute('aria-label') ?? '') === '关闭筛选面板'),
+      'drawer close button',
+    );
+    await waitFor(dom, () => (dom.window.document.activeElement === closeButton ? closeButton : null), 'close button focused');
+    check('抽屉打开后焦点移入关闭按钮', dom.window.document.activeElement === closeButton, '');
+    check('抽屉打开时主区 inert（Tab 不穿透到遮罩后内容）', main.hasAttribute('inert'), '');
+    check('汉堡按钮 aria-expanded=true', hamburger.getAttribute('aria-expanded') === 'true', '');
+
+    closeButton.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await waitFor(dom, () => (dom.window.document.activeElement === hamburger ? hamburger : null), 'hamburger refocused');
+    check('Escape 关闭抽屉并把焦点归还汉堡按钮', dom.window.document.activeElement === hamburger, '');
+    check('抽屉关闭后主区 inert 移除', !main.hasAttribute('inert'), '');
+    check('汉堡按钮 aria-expanded=false', hamburger.getAttribute('aria-expanded') === 'false', '');
+  } finally {
+    window.close();
+  }
+}
+
+/** WCAG 相对亮度与对比度（oklch / #hex 皆可，Tailwind v4 调色板为 oklch）。 */
+function parseColor(raw) {
+  const value = raw.trim();
+  if (value.startsWith('#')) {
+    const hex = value.slice(1);
+    const full = hex.length === 3 ? hex.split('').map((c) => c + c).join('') : hex.slice(0, 6);
+    return [0, 2, 4].map((i) => Number.parseInt(full.slice(i, i + 2), 16) / 255);
+  }
+  const oklch = value.match(/oklch\(\s*([\d.]+)%?\s+([\d.]+)\s+([\d.]+)/);
+  if (!oklch) return null;
+  const lightness = Number.parseFloat(oklch[1]) / 100;
+  const chroma = Number.parseFloat(oklch[2]);
+  const hueDeg = (Number.parseFloat(oklch[3]) * Math.PI) / 180;
+  const a = chroma * Math.cos(hueDeg);
+  const b = chroma * Math.sin(hueDeg);
+  const l_ = lightness + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = lightness - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = lightness - 0.0894841775 * a - 1.291485548 * b;
+  const l = l_ ** 3;
+  const m = m_ ** 3;
+  const s = s_ ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ].map((c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055));
+}
+
+function relativeLuminance(rgb) {
+  const [r, g, b] = rgb.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(fg, bg) {
+  const l1 = relativeLuminance(fg);
+  const l2 = relativeLuminance(bg);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+function contrastWalkthrough(css) {
+  console.log('\n== 对比度走查（NFR-3 对比度 AA：正文 4.5:1）');
+  const palette = {};
+  for (const name of ['slate-400', 'slate-500', 'slate-50', 'white', 'slate-900', 'slate-950']) {
+    const match = css.match(new RegExp(`--color-${name}:\\s*([^;]+);`));
+    palette[name] = match ? parseColor(match[1]) : null;
+  }
+  const missing = Object.entries(palette).filter(([, v]) => v === null).map(([k]) => k);
+  check('构建产物含 slate 调色板变量', missing.length === 0, `missing=${missing.join(',')}`);
+  if (missing.length > 0) return;
+  const pairs = [
+    ['text-slate-500 on white（浅色正文小字）', palette['slate-500'], palette.white],
+    ['text-slate-500 on slate-50（浅色卡片底）', palette['slate-500'], palette['slate-50']],
+    ['dark:text-slate-400 on slate-900（深色正文小字）', palette['slate-400'], palette['slate-900']],
+    ['dark:text-slate-400 on slate-950（深色页面底）', palette['slate-400'], palette['slate-950']],
+  ];
+  for (const [label, fg, bg] of pairs) {
+    const ratio = contrastRatio(fg, bg);
+    check(`${label} >= 4.5:1`, ratio >= 4.5, `${ratio.toFixed(2)}:1`);
+  }
+  excerpt('slate-500 on white', `${contrastRatio(palette['slate-500'], palette.white).toFixed(2)}:1`);
+  excerpt('slate-400 on slate-900 (dark)', `${contrastRatio(palette['slate-400'], palette['slate-900']).toFixed(2)}:1`);
+}
+
 function assetFile(ext) {
   const file = readdirSync(path.join(pkgDir, 'public', 'assets')).find((f) => f.endsWith(`.${ext}`));
   if (!file) throw new Error(`missing .${ext} asset under public/assets — run npm run build first`);
@@ -305,6 +447,7 @@ async function responsiveAndKeyboard() {
   check('状态面板携带 role=status/alert 播报', bundle.includes('"status"') && bundle.includes('"alert"'), '');
   check('折叠控件使用 button + aria-expanded', bundle.includes('aria-expanded'), '');
   check('加载动画尊重 prefers-reduced-motion', css.includes('prefers-reduced-motion'), '');
+  contrastWalkthrough(css);
 
   // 键盘顺序：主区可聚焦元素按 DOM 顺序排列（Tab 顺序 = 视觉顺序）
   const dom = await launchUi();
@@ -349,6 +492,7 @@ const first = args.includes('--journey-c') ? journeyC : journeyA;
 await first('fixtures home');
 await journeyB();
 await securityWalkthrough();
+await drawerWalkthrough();
 await responsiveAndKeyboard();
 
 console.log('\n--- data excerpts ---');

@@ -56,7 +56,7 @@ export function FilterBar(props: FilterBarProps) {
           onChange={(event) => setText(event.target.value)}
           placeholder="搜索摘要或目录…"
           aria-describedby="session-filter-hint"
-          className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+          className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 placeholder:text-slate-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400"
         />
         <p id="session-filter-hint" className="order-last w-full text-xs text-slate-500 dark:text-slate-400">
           不区分大小写，匹配会话摘要、显示名与工作目录。
