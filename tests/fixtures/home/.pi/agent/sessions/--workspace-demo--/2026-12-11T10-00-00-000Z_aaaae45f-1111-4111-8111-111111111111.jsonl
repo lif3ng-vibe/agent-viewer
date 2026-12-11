@@ -1,0 +1,18 @@
+{"type":"session","version":"0.0.80","id":"sess_aaaa","cwd":"/workspace/demo","timestamp":"2026-12-11T10:00:00.000Z"}
+{"type":"model_change","model":{"id":"claude-sonnet-4"},"timestamp":"2026-12-11T10:00:00.100Z"}
+{"type":"thinking_level_change","level":"high","timestamp":"2026-12-11T10:00:00.200Z"}
+{"type":"context_edit","edits":[{"type":"add","text":"extra context injected by the user"}],"timestamp":"2026-12-11T10:00:00.300Z"}
+{"type":"message","message":{"id":"m1","role":"system","timestamp":1765447200000,"content":[{"type":"text","text":"You are a coding agent."}]},"timestamp":"2026-12-11T10:00:00.400Z"}
+{"type":"message","message":{"id":"m2","role":"user","timestamp":1765447200500,"content":[{"type":"text","text":"list the files in /workspace/demo"}]},"timestamp":"2026-12-11T10:00:00.500Z"}
+{"type":"message","message":{"id":"m3","role":"assistant","timestamp":1765447201000,"content":[{"type":"thinking","thinking":"the user wants a directory listing","thinkingSignature":"sig","redacted":false},{"type":"toolCall","id":"call_pi_1","name":"read","arguments":{"path":"/workspace/demo"}},{"type":"image","data":"iVBORw0KGgo=","mimeType":"image/png"}]},"timestamp":"2026-12-11T10:00:01.000Z"}
+{"type":"message","message":{"id":"m4","role":"toolResult","timestamp":1765447202000,"toolCallId":"call_pi_1","toolName":"read","content":[{"type":"text","text":"- a.txt\n- b.txt"},{"type":"image","data":"iVBORw0KGgo=","mimeType":"image/png"}],"isError":false},"timestamp":"2026-12-11T10:00:02.000Z"}
+{"type":"message","message":{"id":"m5","role":"bashExecution","timestamp":1765447202500,"command":"ls -la","output":"total 0\n- a.txt","exitCode":0,"cancelled":false,"truncated":false},"timestamp":"2026-12-11T10:00:02.500Z"}
+{"type":"message","message":{"id":"m6","role":"bashExecution","timestamp":1765447202600,"command":"grep missing a.txt","output":"","exitCode":1,"cancelled":false,"truncated":false},"timestamp":"2026-12-11T10:00:02.600Z"}
+{"type":"message","message":{"id":"m7","role":"assistant","timestamp":1765447203000,"content":[{"type":"text","text":"Here are the files."}]},"timestamp":"2026-12-11T10:00:03.000Z"}
+{"type":"usage","inputTokens":100,"outputTokens":50,"timestamp":"2026-12-11T10:00:03.100Z"}
+{"type":"compaction","summary":"earlier conversation was compacted","timestamp":"2026-12-11T10:00:03.200Z"}
+{"type":"branch_summary","summary":"branch point summary","timestamp":"2026-12-11T10:00:03.300Z"}
+{"type":"custom_message","custom":{"display":true,"content":"custom display message"},"timestamp":"2026-12-11T10:00:03.400Z"}
+{"type":"label","name":"checkpoint","timestamp":"2026-12-11T10:00:03.500Z"}
+{"type":"session_info","name":"Demo listing session","timestamp":"2026-12-11T10:00:03.600Z"}
+{"type":"totally-unknown-type","payload":{"note":"unknown top-level types are ignored by the whitelist"}}
