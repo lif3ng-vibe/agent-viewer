@@ -91,6 +91,12 @@ function parsePaging(url: URL, defaults: Paging, maxLimit: number): Paging {
     if (!Number.isInteger(value) || value < 0) {
       throw new BadRequestError('limit must be a non-negative integer');
     }
+    // Requirement #5 §8.4 (F-3): limit=0 used to return an empty page whose
+    // cursor never advanced, trapping naive pagers in an infinite loop. Reject
+    // it outright so the trap cannot exist at the API boundary.
+    if (value === 0) {
+      throw new BadRequestError('limit must be >= 1');
+    }
     if (value > maxLimit) {
       throw new BadRequestError(`limit must be <= ${maxLimit}`);
     }

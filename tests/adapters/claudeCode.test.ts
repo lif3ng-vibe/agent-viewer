@@ -27,7 +27,7 @@ async function getDetail(name: keyof typeof FILES) {
 describe('ClaudeCodeAdapter.listSessions (AC-B4)', () => {
   it('lists all fixture sessions of the -workspace-a project', async () => {
     const sessions = await adapter.listSessions(ctx);
-    expect(sessions).toHaveLength(6);
+    expect(sessions).toHaveLength(7); // 6 in -workspace-a + 1 XSS fixture in -workspace-xss
     expect(sessions.every((s) => s.agentId === 'claude-code' && s.agentName === 'Claude Code')).toBe(true);
   });
 
@@ -37,7 +37,7 @@ describe('ClaudeCodeAdapter.listSessions (AC-B4)', () => {
     expect(info?.id).toBe('claude-code');
     expect(info?.name).toBe('Claude Code');
     expect(info?.sessionRootPath).toBe(path.join(FIXTURES_HOME, '.claude', 'projects'));
-    expect(info?.sessionCount).toBe(6);
+    expect(info?.sessionCount).toBe(7); // 6 in -workspace-a + 1 XSS fixture
   });
 
   it('whitelist filter: metadata rows and unknown types are not counted', async () => {
