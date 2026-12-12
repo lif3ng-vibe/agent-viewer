@@ -1,4 +1,8 @@
+<!-- Keep README.md and README.zh-CN.md in sync: update both when changing either. -->
+
 # AgentViewer
+
+**English** | [简体中文](README.zh-CN.md)
 
 Browse your local AI coding agent sessions — **Claude Code**, **Codex CLI** (experimental) and
 **PI (pi coding agent)** — in a browser, with a single command and zero runtime dependencies.
