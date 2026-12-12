@@ -3,6 +3,14 @@
   "version": "0.1.0",
   "description": "Browse local AI coding agent sessions (Claude Code, Codex, PI) in your browser",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lif3ng-vibe/agent-viewer.git"
+  },
+  "homepage": "https://github.com/lif3ng-vibe/agent-viewer#readme",
+  "bugs": {
+    "url": "https://github.com/lif3ng-vibe/agent-viewer/issues"
+  },
   "type": "module",
   "engines": {
     "node": ">=20"
@@ -21,7 +29,8 @@
   "files": [
     "dist",
     "public",
-    "README.md"
+    "README.md",
+    "README.zh-CN.md"
   ],
   "scripts": {
     "build": "tsup && vite build",

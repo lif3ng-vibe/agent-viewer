@@ -159,6 +159,32 @@ web/                  # React + Vite + Tailwind frontend (built into public/)
 Design decisions and review-fix mapping (F1–F14 of `docs/review.md`) are documented in
 `docs/design.md` and `docs/delivery.md`.
 
+## Releasing to npm
+
+Publishing is automated by `.github/workflows/release.yml`. It runs when a `v*` tag is pushed
+(or manually from the Actions tab): install → lint → test → smoke-test the tarball → `npm publish`.
+A plain CI run (lint, test, smoke) happens on every pull request and push to `main`
+(`.github/workflows/ci.yml`).
+
+One-time setup — pick one of the two ways to authenticate:
+
+- **Trusted publishing (recommended, no secret)**: on npmjs.com, register a trusted publisher for
+  the package `agent-viewer` with the GitHub organization `lif3ng-vibe`, repository `agent-viewer`
+  and workflow file `release.yml`. The workflow then publishes with OIDC and attaches provenance.
+- **Token**: create a granular access token on npmjs.com that may publish `agent-viewer`, and add
+  it as the repository secret `NPM_TOKEN` (Settings → Secrets and variables → Actions). Whenever
+  that secret exists, the workflow uses it automatically.
+
+Cutting a release:
+
+```bash
+npm version patch          # or minor / major: bumps package.json, commits, tags vX.Y.Z
+git push && git push --tags
+```
+
+The workflow checks that the tag matches `version` in `package.json` and then publishes; the
+first release also claims the package name on npm.
+
 ## Known limitations (v1)
 
 - Codex support is experimental: the rollout format has not been verified against a real local
@@ -179,4 +205,3 @@ Design decisions and review-fix mapping (F1–F14 of `docs/review.md`) are docum
 - `public/` is a build artifact and not committed — run `npm run build` before expecting the
   Web UI on `GET /`.
 - Windows paths have not been exercised in this environment (static review only).
-- Publishing to npm is out of scope; the package is "publishable" (`prepublishOnly` builds).
