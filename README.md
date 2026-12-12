@@ -1,4 +1,8 @@
+<!-- Keep README.md and README.zh-CN.md in sync: update both when changing either. -->
+
 # AgentViewer
+
+**English** | [简体中文](README.zh-CN.md)
 
 Browse your local AI coding agent sessions — **Claude Code**, **Codex CLI** (experimental) and
 **PI (pi coding agent)** — in a browser, with a single command and zero runtime dependencies.
@@ -49,7 +53,7 @@ AgentViewer v0.1.0
 v1 scans only the default session locations (no configuration):
 
 | Agent | Session root | Notes |
-|-------|--------------|-------|
+|-------|--------------|------|
 | Claude Code | `~/.claude/projects` | `--home` relocates the whole scan root |
 | Codex CLI | `~/.codex/sessions` or `$CODEX_HOME/sessions` | **experimental**: unparseable sessions are skipped with a stderr warning |
 | PI | `~/.pi/agent/sessions` or `$PI_CODING_AGENT_SESSION_DIR` | |
