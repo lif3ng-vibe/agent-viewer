@@ -70,6 +70,13 @@ export async function makeTempHome(extraFiles: Record<string, string> = {}): Pro
     const when = new Date(iso);
     await utimes(path.join(dir, rel), when, when);
   }
+  // Extra files are pinned *below* every fixture. Without this they would
+  // carry the real "now" and outrank the fixtures in `lastModified` order as
+  // soon as wall-clock time passes the pinned dates above.
+  const extraWhen = new Date('2026-12-10T00:00:00.000Z');
+  for (const rel of Object.keys(extraFiles)) {
+    await utimes(path.join(dir, rel), extraWhen, extraWhen);
+  }
   return dir;
 }
 

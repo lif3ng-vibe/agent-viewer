@@ -159,6 +159,30 @@ web/                  # React + Vite + Tailwind 前端（构建到 public/）
 设计决策以及评审修正的对应关系（`docs/review.md` 的 F1–F14）记录在 `docs/design.md` 和
 `docs/delivery.md`。
 
+## 发布到 npm
+
+发布由 `.github/workflows/release.yml` 自动完成：推送 `v*` 标签时触发（也可以在 Actions 页面手动
+运行），依次执行安装 → lint → 测试 → 对 tarball 做冒烟验证 → `npm publish`。每个 pull request 和
+推送到 `main` 时还会跑一遍常规 CI（lint、测试、冒烟，见 `.github/workflows/ci.yml`）。
+
+一次性配置——两种认证方式任选其一：
+
+- **可信发布（推荐，无需密钥）**：在 npmjs.com 上为包 `agent-viewer` 登记可信发布方，填写 GitHub
+  组织 `lif3ng-vibe`、仓库 `agent-viewer`、工作流文件 `release.yml`。之后工作流通过 OIDC 发布，并附上
+  来源证明（provenance）。
+- **令牌**：在 npmjs.com 上创建一个有权发布 `agent-viewer` 的细粒度访问令牌，添加为仓库密钥
+  `NPM_TOKEN`（Settings → Secrets and variables → Actions）。只要这个密钥存在，工作流会自动改用它发布。
+
+发一个版本：
+
+```bash
+npm version patch          # 或 minor / major：更新 package.json、提交并打上 vX.Y.Z 标签
+git push && git push --tags
+```
+
+工作流会检查标签与 `package.json` 的 `version` 是否一致，然后发布；第一次发布会同时在 npm 上占用
+`agent-viewer` 这个包名。
+
 ## 已知限制（v1）
 
 - Codex 支持是实验性的：rollout 格式尚未在本环境中用真实样本验证；无法解析的会话会被跳过并给出警告。
@@ -174,4 +198,3 @@ web/                  # React + Vite + Tailwind 前端（构建到 public/）
   请求）。
 - `public/` 是构建产物，不提交到仓库——在期望 `GET /` 提供 Web UI 之前，请先执行 `npm run build`。
 - Windows 路径未在本环境中实际运行过（仅静态审查）。
-- 发布到 npm 不在范围内；该包是“可发布”的（`prepublishOnly` 会完成构建）。
